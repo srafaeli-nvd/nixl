@@ -220,6 +220,7 @@ NIXLEPContext::NIXLEPContext(const std::string& agent_name, int world_rank, int 
     init_params["ucx_num_device_channels"] = std::to_string(num_channels);
     init_params["ucx_error_handling_mode"] = "none";
     init_params["num_workers"] = "1";
+    init_params["allow_local_connection"] = "false";
     init_params["engine_config"] =
         "RC_GDA_NUM_PRE_ALLOC_EPS=" + std::to_string(std::max(1, num_world_ranks / max_num_scaleup_ranks - 1)) +
         ",UD_LINGER_TIMEOUT=1s";
