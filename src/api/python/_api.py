@@ -755,6 +755,8 @@ class nixl_agent:
         notif_msg: bytes = b"",
         backends: list[str] = [],
         skip_desc_merge: bool = False,
+        trace_context: Union[str, bytes] = "",
+        trace_baggage: str = "",
         *,
         custom_param: bytes = b"",
     ) -> nixl_xfer_handle:
@@ -772,6 +774,9 @@ class nixl_agent:
                 notif_msg should be bytes, as that is what will be returned to the target, but will work with str too.
             backends: Optional list of backend names to limit which backends NIXL can use.
             skip_desc_merge: Deprecated: Whether to skip descriptor merging optimization.
+            trace_context: Optional trace context of the caller's span, a W3C traceparent str or NIXL's 26-byte trace context record as bytes.
+                The request's span becomes its child, in its trace, and its sampled flag decides whether the request is traced.
+            trace_baggage: Optional W3C baggage of the caller, up to 8192 printable ASCII characters, recorded with the request's trace and carried to the peer.
             custom_param: Opaque bytes passed to the selected backend at request creation.
 
         Returns:
@@ -790,6 +795,8 @@ class nixl_agent:
             notif_msg,
             handle_list,
             skip_desc_merge,
+            trace_context,
+            trace_baggage,
             custom_param=custom_param,
         )
 
@@ -803,6 +810,8 @@ class nixl_agent:
         remote_agent: Union[str, bytes],
         notif_msg: bytes = b"",
         backends: list[str] = [],
+        trace_context: Union[str, bytes] = "",
+        trace_baggage: str = "",
         *,
         custom_param: bytes = b"",
     ) -> nixl_xfer_handle:
@@ -820,6 +829,9 @@ class nixl_agent:
             notif_msg: Optional notification message.
                 notif_msg should be bytes, as that is what will be returned to the target, but will work with str too.
             backends: Optional list of backend names to limit which backends NIXL can use.
+            trace_context: Optional trace context of the caller's span, a W3C traceparent str or NIXL's 26-byte trace context record as bytes.
+                The request's span becomes its child, in its trace, and its sampled flag decides whether the request is traced.
+            trace_baggage: Optional W3C baggage of the caller, up to 8192 printable ASCII characters, recorded with the request's trace and carried to the peer.
             custom_param: Opaque bytes passed to the selected backend at request creation.
 
         Returns:
@@ -836,12 +848,20 @@ class nixl_agent:
             remote_agent,
             notif_msg,
             handle_list,
+            trace_context,
+            trace_baggage,
             custom_param=custom_param,
         )
 
         return nixl_xfer_handle(self, handle)
 
-    def transfer(self, handle: nixl_xfer_handle, notif_msg: bytes = b"") -> str:
+    def transfer(
+        self,
+        handle: nixl_xfer_handle,
+        notif_msg: bytes = b"",
+        trace_context: Union[str, bytes] = "",
+        trace_baggage: str = "",
+    ) -> str:
         """Initiate a data transfer operation.
         After calling this, the transfer state can be checked asynchronously till completion.
         In case of small transfers that are completed as part of the call itself, return value
@@ -851,11 +871,16 @@ class nixl_agent:
             handle: Handle to the transfer operation, from make_prepped_xfer, or initialize_xfer.
             notif_msg: Optional notification message can be specified or updated per transfer call.
                 notif_msg should be bytes, as that is what will be returned to the target, but will work with str too.
+            trace_context: Optional trace context of the caller's span, for this post alone, as a traceparent str or the 26-byte record as bytes.
+                It does not change which notification is sent.
+            trace_baggage: Optional W3C baggage of the caller for this post alone; without it the post takes the request's.
 
         Returns:
             Status of the transfer operation ("DONE", "PROC", or "ERR").
         """
-        status = self.agent.postXferReq(handle._handle, notif_msg)
+        status = self.agent.postXferReq(
+            handle._handle, notif_msg, trace_context, trace_baggage
+        )
         if status == nixlBind.NIXL_SUCCESS:
             return "DONE"
         elif status == nixlBind.NIXL_IN_PROG:
@@ -910,8 +935,8 @@ class nixl_agent:
 
         Returns:
             nixlXferTraceInfo object, or None if the request has no trace identity, such as
-            when no tracing backend was active at its creation, if its latest post was not
-            recorded, or if the handle was released.
+            when no tracing backend was active at its creation or the request is unsampled,
+            if its latest post was not recorded, or if the handle was released.
         """
         if handle._released:
             return None
@@ -1120,6 +1145,8 @@ class nixl_agent:
         remote_agent_name: Union[str, bytes],
         notif_msg: bytes,
         backend: Optional[str] = None,
+        trace_context: Union[str, bytes] = "",
+        trace_baggage: str = "",
     ):
         """Send a standalone notification to a remote agent, not bound to a transfer.
 
@@ -1128,11 +1155,22 @@ class nixl_agent:
             notif_msg: Message to send, it will be received as bytes.
                 notif_msg should be bytes, as that is what will be returned to the target, but will work with str too.
             backends: Optional a backend name to use to send the notifications.
+            trace_context: Optional trace context of the caller's span, as a traceparent str or the 26-byte record as bytes.
+                The notification's span becomes its child, and the receiver records the notification under it.
+            trace_baggage: Optional W3C baggage of the caller, recorded with the notification's trace and carried to the receiver.
         """
         if backend is None:
-            self.agent.genNotif(remote_agent_name, notif_msg)
+            self.agent.genNotif(
+                remote_agent_name, notif_msg, [], trace_context, trace_baggage
+            )
         else:
-            self.agent.genNotif(remote_agent_name, notif_msg, self.backends[backend])
+            self.agent.genNotif(
+                remote_agent_name,
+                notif_msg,
+                self.backends[backend],
+                trace_context,
+                trace_baggage,
+            )
 
     def get_agent_metadata(self) -> bytes:
         """Get the full metadata of the local agent.
