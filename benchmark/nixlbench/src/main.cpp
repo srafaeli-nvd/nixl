@@ -229,8 +229,13 @@ runBenchmark() {
     }
 
     std::vector<std::vector<xferBenchIOV>> iov_lists = worker_ptr->allocateMemory(num_workers);
-    if (iov_lists.size() != static_cast<size_t>(num_workers)) {
-        std::cerr << "Failed to initialize worker buffer partitions" << std::endl;
+    // MEMOS assigns a key pool to each worker. Other modes can allocate
+    // additional lists, including the host READ list in mixed Device API mode.
+    if (iov_lists.empty() ||
+        (xferBenchConfig::backend == XFERBENCH_BACKEND_DOCA_MEMOS &&
+         iov_lists.size() != static_cast<size_t>(num_workers))) {
+        std::cerr << "Failed to initialize worker buffer partitions: got " << iov_lists.size()
+                  << " lists for " << num_workers << " workers" << std::endl;
         return EXIT_FAILURE;
     }
     auto mem_guard = make_scope_guard ([&] {
