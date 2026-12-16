@@ -117,10 +117,13 @@ public:
 
     std::shared_ptr<KernelRuntime> build(const std::string& name, const std::string& code) const {
         const auto kernel_signature = absl::StrFormat("%s$$%s$$%s$$%s", name, signature, flags, code);
+        if (const auto runtime = kernel_runtime_cache->find(kernel_signature); runtime != nullptr)
+            return runtime;
+
         const auto dir_path = cache_dir_path / "cache" / absl::StrFormat("kernel.%s.%s", name, get_hex_digest(kernel_signature));
 
         // Hit the runtime cache
-        if (const auto runtime = kernel_runtime_cache->get(dir_path); runtime != nullptr)
+        if (const auto runtime = kernel_runtime_cache->get(kernel_signature, dir_path); runtime != nullptr)
             return runtime;
 
         // Compile into a temporary directory, then atomically rename the whole directory
@@ -164,7 +167,7 @@ public:
         }
 
         // Put into the runtime cache
-        const auto runtime = kernel_runtime_cache->get(dir_path);
+        const auto runtime = kernel_runtime_cache->get(kernel_signature, dir_path);
         EP_HOST_ASSERT(runtime != nullptr);
         return runtime;
     }
